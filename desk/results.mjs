@@ -118,6 +118,21 @@ function decodeTable(ledger) {
   );
 }
 
+function allowanceView(allowance) {
+  const denied = allowance.denied.map(item => item.slot + ' · ' + item.label + ' · ' + size(item.bytes));
+  const rows = [
+    ['额度上限', size(allowance.limit)],
+    ['成功正文实耗', size(allowance.printed)],
+    ['失败正文实耗', size(allowance.failed)],
+    ['未发候选预留释放', size(allowance.released)],
+    ['在途预留', size(allowance.reserved)],
+    ['必需位留存', size(allowance.holdback)],
+    ['剩余额度', size(allowance.remaining)],
+    ['未授权候选', denied.length ? denied.join('；') : '无']
+  ];
+  return expandable('正文额度核算', makeTable(['项目', '正文字节'], rows, [1]), true);
+}
+
 export class ResultsView {
   #chart;
 
@@ -141,6 +156,10 @@ export class ResultsView {
       card('图像传输', size(summary.transfers), summary.resources + ' 个资源条目'),
       card('解码尝试', integer(summary.attempts), summary.misses + ' 次未取得图像')
     );
+    if (report.allowance?.limited) {
+      metrics.append(card('正文额度剩余', size(report.allowance.remaining),
+        '上限 ' + size(report.allowance.limit) + ' · 失败实耗 ' + size(report.allowance.failed)));
+    }
     const chart = element('div', 'chart');
     const lane = longestLane(summary);
     const note = lane ? element('p', 'observation',
@@ -159,5 +178,6 @@ export class ResultsView {
       expandable('浏览器资源与回环交付', transferTable(report)),
       expandable('提交时序', eventsTable(report.ledger))
     );
+    if (report.allowance?.limited) this.host.append(allowanceView(report.allowance));
   }
 }

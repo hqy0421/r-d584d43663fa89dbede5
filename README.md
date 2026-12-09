@@ -18,6 +18,7 @@ npm start
 
 - 选择「封面与副图」、潮汐河口、300 CSS px 和「本地直送」后开始。查看「原生候选与解码」的实际候选与固有 CSS 宽。DPR 加倍时重跑，可以观察候选资源和画布像素的变化。
 - 把线路改为「河口仅余小片」。大档在回环服务中返回 404，仍可由 192w 河口片成功落图。切到「整架缺片」后，必需位保留缺片标记，留样禁用。
+- 设置「正文字节额度」限制本轮响应正文。失败响应的报错正文同样按实际到达字节占额度，仍付得起的小档会真实发出；必需位的最小可完成组合优先留存，付不起的候选不予授权并列入「正文额度核算」。必需位未凑齐时留样保持禁用。
 - 以「分段慢线」和 1 个并行位运行「双幅横带」，再以 3 个并行位重复。展开打样估算、交付时间轴和传输去向，查看排队、响应结束至解码及首屏帧边界。点击画板可读已提交的 RGBA 像素，点击「统计选中画布」可查看采样亮度。
 
 `decode()` 等待从赋源后计时，可覆盖网络收取。响应结束到解码完成是派生间隔。首屏帧边界取最后一个必需位提交后的第二次帧回调。RGBA 数值是按 4 字节每像素推算的工作量级，浏览器内存分配和实际合成呈现需使用专门工具另测。
@@ -32,4 +33,4 @@ npm run test:browser
 
 浏览器探针读取原生 Resource Timing、实际候选、画布像素、交付回执以及导出的 PNG。它从临时 Chrome 用户目录启动 headless Chromium，使用回环随机端口。可用 `$env:DESK_BROWSER = 'C:/path/to/chromium.exe'` 显式指定浏览器。需要保存凭据时运行 `npm run test:browser -- --evidence ../author/browser-evidence.json`。
 
-服务入口为 origin/server.mjs，页面入口为 index.html 与 desk/main.mjs。回环提供 /api/catalog 和 /api/receipts?run=…。srcset 与重试由 plan 和 decode 负责，stage 控制已提交画板和留样，measure 汇合浏览器和服务端的成本记录。
+服务入口为 origin/server.mjs，页面入口为 index.html 与 desk/main.mjs。回环提供 /api/catalog 和 /api/receipts?run=…。srcset、重试与正文额度由 plan 和 decode 负责，stage 控制已提交画板和留样，measure 汇合浏览器和服务端的成本记录。

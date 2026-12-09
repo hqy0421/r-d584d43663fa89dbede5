@@ -24,7 +24,8 @@ export const defaults = Object.freeze({
   lead: 'estuary',
   line: 'clear',
   parallel: 2,
-  width: 640
+  width: 640,
+  budget: 0
 });
 
 function option(value, options, fallback) {
@@ -43,7 +44,8 @@ export function normalizeSettings(raw) {
     lead: option(raw.lead, rotations, defaults.lead),
     line: option(raw.line, routes, defaults.line),
     parallel: integer(raw.parallel, 1, 3, defaults.parallel),
-    width: integer(raw.width, 256, 880, defaults.width)
+    width: integer(raw.width, 256, 880, defaults.width),
+    budget: integer(raw.budget, 0, 64 * 1024 * 1024, defaults.budget)
   };
 }
 

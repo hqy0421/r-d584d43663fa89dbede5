@@ -9,12 +9,11 @@ function detach(image) {
   image.removeAttribute('src');
 }
 
-export async function requestImage(slot, variants, attempt, signal, notify) {
+export async function requestImage(slot, variants, attempt, signal, notify, responsive = attempt === 0) {
   if (signal.aborted) throw abortError();
   const image = new Image();
   image.decoding = 'async';
   const base = location.origin;
-  const responsive = attempt === 0;
   const started = performance.now();
   const available = responsive ? variants : [variants[0]];
   const first = variantUrl(available[0], slot.ticket, attempt, base);

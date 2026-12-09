@@ -58,14 +58,17 @@ const dimensions = [
   ['spread', '版式'],
   ['lead', '主图'],
   ['line', '线路'],
-  ['parallel', '并行位']
+  ['parallel', '并行位'],
+  ['budget', '正文额度']
 ];
 
 export function compareRuns(before, after) {
   if (!before || !after) return null;
   const changes = [];
   for (const [field, label] of dimensions) {
-    if (before.settings[field] !== after.settings[field]) changes.push(label);
+    const previous = before.settings[field] ?? 0;
+    const current = after.settings[field] ?? 0;
+    if (previous !== current) changes.push(label);
   }
   if (before.width !== after.width) changes.push('版宽');
   if (before.density !== after.density) changes.push('像素密度');

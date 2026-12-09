@@ -26,6 +26,7 @@ export class Desk {
     this.host = node('board');
     this.proof = node('proof');
     this.state = node('run-state');
+    this.quota = node('quota-state');
     this.proofState = node('proof-state');
     this.results = new ResultsView(node('results'));
     this.inspector = new PixelInspector(node('inspection'), this.host);
@@ -52,6 +53,12 @@ export class Desk {
     this.proof.disabled = this.#saving || !edition.canProof;
     renderStatus(node('slots'), run);
     this.inspector.update(run);
+    if (run.allowance) {
+      const quota = run.allowance.snapshot();
+      this.quota.textContent = '正文额度 · 实耗 ' + size(quota.spent)
+        + '（失败 ' + size(quota.failed) + '）· 释放 ' + size(quota.released)
+        + ' · 余 ' + size(quota.remaining);
+    }
     if (edition.stopped) {
       this.state.textContent = '本轮已停止。';
     } else if (run.report) {
@@ -69,6 +76,7 @@ export class Desk {
     this.#busy = true;
     this.controls.setBusy(true);
     this.proofState.textContent = '';
+    this.quota.textContent = '';
     this.results.clear();
     const width = this.host.getBoundingClientRect().width;
     const plan = createPlan(settings, this.catalog, width, devicePixelRatio, crypto.randomUUID());

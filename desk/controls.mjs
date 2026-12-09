@@ -38,6 +38,16 @@ export class Controls {
     width.value = String(initial.width);
     this.#fields.set('width', width);
     form.append(field('版宽 / CSS px', width));
+    const budget = element('input');
+    budget.type = 'number';
+    budget.name = 'budget';
+    budget.min = '0';
+    budget.max = '67108864';
+    budget.step = '1';
+    budget.value = String(initial.budget);
+    budget.title = '本轮响应正文字节上限，0 为不限';
+    this.#fields.set('budget', budget);
+    form.append(field('正文字节额度 / B', budget));
     this.start = element('button', 'primary', '开始打样');
     this.start.type = 'submit';
     this.stop = element('button', 'quiet', '停止');

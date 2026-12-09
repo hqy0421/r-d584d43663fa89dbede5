@@ -1,5 +1,6 @@
 import { DecodePool } from '../decode/pool.mjs';
 import { dispatchSlots } from '../decode/flight.mjs';
+import { BodyAllowance } from '../decode/allowance.mjs';
 import { Edition } from './edition.mjs';
 import { PressBoard } from './board.mjs';
 import { RunLedger, frameBoundary } from '../measure/ledger.mjs';
@@ -18,6 +19,7 @@ export class PrintRun {
     this.ledger = new RunLedger(plan.run);
     this.pool = new DecodePool(plan.settings.parallel);
     this.board = new PressBoard(host, plan);
+    this.allowance = plan.settings.budget > 0 ? new BodyAllowance(plan) : null;
     this.#resources = new ResourceWindow(plan.run);
     this.#update = update;
     this.report = null;
@@ -49,6 +51,7 @@ export class PrintRun {
         });
       }
     }
+    this.allowance?.settleSlot(slot);
     this.#update(this);
   }
 
@@ -67,7 +70,7 @@ export class PrintRun {
       }
     };
     const settled = await dispatchSlots(this.plan, this.pool, signal, observer,
-      (slot, result) => this.#consume(slot, result));
+      (slot, result) => this.#consume(slot, result), this.allowance);
     const resources = this.#resources.close();
     const failure = settled.find(item => item.status === 'rejected' && item.reason?.name !== 'AbortError');
     if (failure) throw failure.reason;
@@ -92,6 +95,7 @@ export class PrintRun {
       edition,
       resources,
       receipts,
+      allowance: this.allowance ? this.allowance.snapshot() : null,
       summary
     };
     this.#update(this);

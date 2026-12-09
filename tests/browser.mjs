@@ -82,6 +82,7 @@ let desk;
 let log = '';
 try {
   desk = await startDesk();
+  const extra = (process.env.DESK_BROWSER_ARGS || '').split(' ').filter(Boolean);
   child = spawn(chrome, [
     '--headless=new',
     '--remote-debugging-port=0',
@@ -92,6 +93,7 @@ try {
     '--disable-default-apps',
     '--disable-sync',
     '--no-proxy-server',
+    ...extra,
     'about:blank'
   ], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   child.stderr.on('data', buffer => { log = (log + String(buffer)).slice(-4000); });
@@ -125,16 +127,17 @@ try {
     await until(() => evaluate(() => !!document.querySelector('form.settings')), 'desk startup');
   }
 
-  async function start(line, width = 300, parallel = 2, spread = 'feature') {
-    return evaluate((lineName, width, parallel, spread) => {
+  async function start(line, width = 300, parallel = 2, spread = 'feature', budget = 0) {
+    return evaluate((lineName, width, parallel, spread, budget) => {
       performance.clearResourceTimings();
       const form = document.querySelector('form.settings');
       form.elements.line.value = lineName;
       form.elements.width.value = String(width);
       form.elements.parallel.value = String(parallel);
       form.elements.spread.value = spread;
+      form.elements.budget.value = String(budget);
       form.requestSubmit();
-    }, line, width, parallel, spread);
+    }, line, width, parallel, spread, budget);
   }
 
   async function readRun(line = 'clear') {
@@ -158,14 +161,19 @@ try {
         row => Array.from(row.cells, cell => cell.textContent));
       const decode = Array.from(document.querySelectorAll('#results details'))
         .find(details => details.querySelector('summary').textContent === '原生候选与解码');
+      const quota = Array.from(document.querySelectorAll('#results details'))
+        .find(details => details.querySelector('summary').textContent === '正文额度核算');
       return {
         dpr: devicePixelRatio,
         state: document.getElementById('run-state').textContent,
+        quotaState: document.getElementById('quota-state').textContent,
         save: !document.getElementById('proof').disabled,
         metrics: Array.from(document.querySelectorAll('#results .metric-value'), node => node.textContent),
         rows, slots, events,
         decode: Array.from(decode.querySelectorAll('tbody tr'),
-          row => Array.from(row.cells, cell => cell.textContent))
+          row => Array.from(row.cells, cell => cell.textContent)),
+        allowance: quota ? Array.from(quota.querySelectorAll('tbody tr'),
+          row => Array.from(row.cells, cell => cell.textContent)) : null
       };
     }, line);
     const current = page.rows.at(-1);
@@ -228,6 +236,26 @@ try {
   assert.ok(closed.receipts.every(row => row.status === 404));
   evidence.cases.closed = closed;
 
+  await start('shelf', 300, 1, 'feature', 200000);
+  const budgeted = await readRun('shelf');
+  assert.ok(budgeted.save);
+  assert.equal(leadWidth(budgeted), 192);
+  assert.ok(budgeted.receipts.some(row => row.slot === 'lead' && row.status === 404));
+  const quota = new Map(budgeted.allowance);
+  assert.equal(quota.get('失败正文实耗'), '30 B');
+  assert.notEqual(quota.get('未发候选预留释放'), '0 B');
+  assert.notEqual(quota.get('未授权候选'), '无');
+  assert.match(budgeted.quotaState, /正文额度 · 实耗/);
+  evidence.cases.shelfBudget = budgeted;
+
+  await start('clear', 300, 1, 'feature', 50000);
+  const starved = await readRun();
+  assert.ok(!starved.save);
+  assert.ok(starved.events.some(row => row[2] === 'missing'));
+  assert.ok(starved.receipts.every(row => row.status === 200));
+  assert.notEqual(new Map(starved.allowance).get('未授权候选'), '无');
+  evidence.cases.starvedBudget = starved;
+
   await start('radio', 700);
   const old = await until(() => slowRequest, 'slow image request');
   const oldRun = new URL(old).searchParams.get('run');
@@ -263,7 +291,7 @@ try {
   if (over >= 0) {
     await writeFile(resolve(process.argv[over + 1]), JSON.stringify(evidence, null, 2) + '\n');
   }
-  console.log('Chromium', evidence.browser, 'passed 6 runs, partial cancellation and one actual PNG download');
+  console.log('Chromium', evidence.browser, 'passed 8 runs, partial cancellation and one actual PNG download');
 } catch (error) {
   if (log) console.error(log);
   throw error;

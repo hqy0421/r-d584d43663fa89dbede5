@@ -10,6 +10,7 @@ import { createPlan, defaults, normalizeSettings, readQuery, settingsQuery } fro
 import { editionEnvelope } from '../plan/envelope.mjs';
 import { DecodePool } from '../decode/pool.mjs';
 import { resolvePlate } from '../decode/flight.mjs';
+import { BodyAllowance } from '../decode/allowance.mjs';
 import { Edition } from '../stage/edition.mjs';
 import { proofGeometry } from '../stage/proof.mjs';
 import { paperPixels, proofSources } from '../stage/paper.mjs';
@@ -61,8 +62,13 @@ test('PNG row predictors recover all input channels exactly', () => {
 
 test('settings URL round-trip clamps dimensions and validates modes', () => {
   const settings = normalizeSettings({ width: 1000, parallel: 0, spread: 'wrong', lead: 'mesa', line: 'shelf' });
-  assert.deepEqual(settings, { width: 880, parallel: 1, spread: 'feature', lead: 'mesa', line: 'shelf' });
+  assert.deepEqual(settings, { width: 880, parallel: 1, spread: 'feature', lead: 'mesa', line: 'shelf', budget: 0 });
   assert.deepEqual(readQuery(settingsQuery(settings)), settings);
+  const budgeted = normalizeSettings({ budget: '150000' });
+  assert.equal(budgeted.budget, 150000);
+  assert.equal(normalizeSettings({ budget: -5 }).budget, 0);
+  assert.equal(normalizeSettings({ budget: 10 ** 12 }).budget, 64 * 1024 * 1024);
+  assert.deepEqual(readQuery(settingsQuery(budgeted)), budgeted);
 });
 
 test('layout bounds, crop aspect and proof pixel scale agree', () => {
@@ -119,6 +125,108 @@ test('resolution skips the known failed responsive choice and commits the first 
   assert.deepEqual(observed, [640, 960, 384]);
   assert.equal(actual.variant.width, 384);
   assert.equal(actual.attempts.length, 3);
+});
+
+test('allowance spends real failure bodies and still affords the small plate', () => {
+  const allowance = new BodyAllowance(plan, { limit: 200000 });
+  const [lead, inset] = plan.slots;
+  const big = allowance.permit(lead, 145916, '384w 单档');
+  assert.ok(big);
+  allowance.settleFailed(big, 30);
+  const small = allowance.permit(lead, 46937, '192w 单档');
+  assert.ok(small, '失败正文只占实耗，小档仍付得起');
+  allowance.settlePrinted(small, 46937);
+  const state = allowance.snapshot();
+  assert.equal(state.failed, 30);
+  assert.equal(state.printed, 46937);
+  assert.equal(state.released, 145916 - 30);
+  assert.equal(state.remaining, 200000 - 30 - 46937);
+  assert.equal(state.holdback, 46937 + 47163);
+  allowance.settleSlot(lead);
+  allowance.settleSlot(inset);
+  assert.equal(allowance.snapshot().holdback, 0);
+});
+
+test('allowance never authorizes two candidates that only fit alone', () => {
+  const allowance = new BodyAllowance(plan, { limit: 600000 });
+  const [lead, inset] = plan.slots;
+  const alone = new BodyAllowance(plan, { limit: 600000 });
+  assert.ok(alone.permit(inset, 322921, '640w 单档'), '单独付得起');
+  const first = allowance.permit(lead, 321698, '640w 单档');
+  assert.ok(first);
+  assert.equal(allowance.permit(inset, 322921, '640w 单档'), null, '合计付不起时不得同时授权');
+  allowance.settlePrinted(first, 321698);
+  allowance.settleSlot(lead);
+  const retry = allowance.permit(inset, 146208, '384w 单档');
+  assert.ok(retry);
+  allowance.settlePrinted(retry, 146208);
+  const state = allowance.snapshot();
+  assert.equal(state.spent, 321698 + 146208);
+  assert.ok(state.remaining >= 0);
+  assert.equal(state.denied.length, 1);
+});
+
+test('allowance reserves the all-required combination before optional slots', () => {
+  const allowance = new BodyAllowance(plan, { limit: 135000 });
+  const [lead, inset, note] = plan.slots;
+  assert.equal(allowance.permit(note, 43269, '192w 单档'), null, '附属位不得动用必需位留存');
+  const first = allowance.permit(lead, 46937, '192w 单档');
+  assert.ok(first);
+  allowance.settlePrinted(first, 46937);
+  allowance.settleSlot(lead);
+  const second = allowance.permit(inset, 47163, '192w 单档');
+  assert.ok(second);
+  allowance.settlePrinted(second, 47163);
+  allowance.settleSlot(inset);
+  assert.equal(allowance.snapshot().holdback, 0);
+  assert.equal(allowance.permit(note, 43269, '192w 单档'), null);
+  const state = allowance.snapshot();
+  assert.equal(state.spent, 94100);
+  assert.equal(state.remaining, 135000 - 94100);
+  const racing = new BodyAllowance(plan, { limit: 100000 });
+  const pending = racing.permit(lead, 46937, '192w 单档');
+  assert.ok(racing.permit(inset, 47163, '192w 单档'), '必需位在途预留已覆盖其最小组合');
+  assert.equal(racing.permit(note, 43269, '192w 单档'), null);
+  racing.release(pending);
+  assert.equal(racing.snapshot().released, 46937);
+});
+
+test('unlimited allowance never denies and accounts nothing', () => {
+  const allowance = new BodyAllowance(plan, { limit: 0 });
+  const permit = allowance.permit(plan.slots[0], 590492, 'srcset 全集');
+  assert.ok(permit);
+  allowance.settlePrinted(permit, 590492);
+  allowance.settleFailed(permit, 30);
+  const state = allowance.snapshot();
+  assert.equal(state.limited, false);
+  assert.equal(state.remaining, null);
+  assert.equal(state.spent, 0);
+  assert.equal(state.released, 0);
+});
+
+test('resolution under allowance really sends the affordable small plate after a failure', async () => {
+  const allowance = new BodyAllowance(plan, { limit: 200000, measure: async () => 30 });
+  const slot = plan.slots[0];
+  const sent = [];
+  const actual = await resolvePlate(slot, new AbortController().signal, () => {},
+    async (slot, chosen, attempt, signal, emit, responsive) => {
+      sent.push({ width: chosen[0].width, responsive, attempt, candidates: chosen.length });
+      const variant = chosen[0];
+      const image = variant.width === 192 ? {} : null;
+      const sample = { width: variant.width, attempt, outcome: image ? 'decoded' : 'unavailable' };
+      emit(sample);
+      return { image, variant, sample };
+    }, allowance);
+  assert.ok(actual.image);
+  assert.equal(actual.variant.width, 192);
+  assert.deepEqual(sent.map(item => item.width), [384, 192]);
+  assert.deepEqual(sent.map(item => item.responsive), [false, false]);
+  assert.deepEqual(sent.map(item => item.attempt), [0, 1]);
+  const state = allowance.snapshot();
+  assert.equal(state.failed, 30);
+  assert.equal(state.printed, 46937);
+  assert.equal(state.released, 145916 - 30);
+  assert.equal(state.denied.length, 3);
 });
 
 function receipt(slot, t) {
@@ -214,6 +322,8 @@ test('history distinguishes missing first frame and persists exact settings', ()
   assert.deepEqual(a.changes, ['版宽']);
   assert.equal(a.deltas.frame, null);
   assert.equal(a.deltas.wire, 200);
+  const b = compareRuns(row, { ...row, settings: { ...row.settings, budget: 120000 } });
+  assert.deepEqual(b.changes, ['正文额度']);
 });
 
 test('local web endpoint exposes actual image response and matching per-run receipt', async () => {

@@ -34,13 +34,18 @@ function nominalTable(envelope) {
   );
 }
 
-function provisionalMetrics(envelope) {
+function provisionalMetrics(envelope, budget) {
   const metrics = element('div', 'metrics');
   metrics.append(
     card('必需位最小响应体', size(envelope.minimum.bytes), targetLabel(envelope.minimum)),
     card('足尺寸组合响应体', size(envelope.sufficient?.bytes), targetLabel(envelope.sufficient)),
     card('计划画布像素', integer(envelope.backingPixels), '包含附属位')
   );
+  if (budget > 0) {
+    const cover = envelope.minimum.bytes <= budget;
+    metrics.append(card('正文字节额度', size(budget),
+      cover ? '可覆盖必需位最小组合' : '不足以覆盖必需位最小组合'));
+  }
   return metrics;
 }
 
@@ -55,7 +60,7 @@ export class DiagnosticView {
     const panel = element('div');
     panel.append(
       element('p', 'observation', '以下按目录中的响应体与位图尺寸推算。浏览器选择、重试和协议开销见本轮测量。'),
-      provisionalMetrics(envelope),
+      provisionalMetrics(envelope, plan.settings.budget),
       nominalTable(envelope)
     );
     this.host.replaceChildren(expandable('估算打样成本', panel, open));
